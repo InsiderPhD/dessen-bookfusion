@@ -11,7 +11,7 @@ apps for [dessen](https://github.com/Free-Ink/dessen), its app runtime:
 | [Authors & Series](groups) | Your library as folders, by author, by series in reading order, or by tag. Reading Now shows these lists too. |
 
 They are ported from the BookFusion integration and home screen of
-[KatiePoint](https://github.com/InsiderPhD/crosspoint-reader), a CrossPoint
+[KatiePoint](https://github.com/InsiderPhD/katiepoint-crosspoint-fork), a CrossPoint
 fork, and improve on the
 [BookFusion plugin](https://github.com/itsthisjustin/bookfusion.crosspoint-plugin)
 for CrossPoint. You need only one of the two.
@@ -53,30 +53,37 @@ On a reader with PSRAM, Reading Now shows the real covers.
 
 ## Install
 
-1. Build the apps (below), or take them from
-   [Releases](https://github.com/InsiderPhD/dessen-bookfusion/releases).
-2. Copy the folders `bfsync`, `readingnow` and `groups` into `/plugins/` on the
-   SD card.
+1. Build the apps (below).
+2. Copy the folders `bfsync`, `readingnow` and `groups` from
+   `build/sd/plugins/` into `/plugins/` on the SD card.
 3. Open **BookFusion** from Plugins to sign in.
 4. For the home screen: Settings > Display > Home Launcher > Reading Now. To
    leave it, hold Back for one second.
 
 Each app's own README, linked above, has the details.
+[Porting notes](docs/porting-notes.md) has what differs from KatiePoint.
+
+More KatiePoint home screens are in
+[katies-dessen-themes](https://github.com/InsiderPhD/katies-dessen-themes).
 
 ## What it needs from the firmware
 
 Porting these showed what was missing, so the fixes went back as pull requests:
 
-<!-- needs -->
 | | What for |
 |---|---|
 | CrossPoint [#4559](https://github.com/crosspoint-reader/crosspoint-reader/pull/4559) | dessen apps at all |
 | CrossPoint [#4876](https://github.com/crosspoint-reader/crosspoint-reader/pull/4876) | Left and Right apart from Up and Down |
 | CrossPoint [#4877](https://github.com/crosspoint-reader/crosspoint-reader/pull/4877) | The right date once online |
 | CrossPoint [#4878](https://github.com/crosspoint-reader/crosspoint-reader/pull/4878) | HTTPS on readers without PSRAM (X3, X4) |
+| CrossPoint [#4889](https://github.com/crosspoint-reader/crosspoint-reader/pull/4889) | Memory for a sync started by closing a book, and downloads into a new folder |
+| CrossPoint [#4890](https://github.com/crosspoint-reader/crosspoint-reader/pull/4890) | Automatic sync behind the screen, and Sync Progress in the book's menu |
 | dessen [#16](https://github.com/Free-Ink/dessen/pull/16) | Downloads: BookFusion's links are over 1,024 bytes |
 | dessen [#17](https://github.com/Free-Ink/dessen/pull/17) | Highlights: DELETE requests, `fs_append`, `fs_rename` |
-<!-- /needs -->
+| dessen [#18](https://github.com/Free-Ink/dessen/pull/18) | Running the BookFusion app, which is compressed to save memory |
+
+CrossPoint also has to take up the dessen ones once they are merged: the newer
+dessen, and the two file calls of #17.
 
 Reading Now and Authors & Series need only the first; #4876 makes them nicer to
 use.
