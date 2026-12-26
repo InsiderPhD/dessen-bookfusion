@@ -2,6 +2,7 @@
 // and drawing. bfsync.c is the app and its library; sync.c syncs one book.
 #pragma once
 #include "book.h"
+#include "back.h"
 #ifdef LOG_REQUESTS
 #include "../tests/log_requests.h"
 #endif
@@ -53,6 +54,7 @@ enum { bodyCap = sizeof body };
 #endif
 static char object[2048];
 static int screenW, screenH, hintH, pad, lineBody, lineSmall, lineTitle;
+static int backSize;  // the header's back arrow, a square: 0 where there is no touch
 static int online;
 
 // ---- small things ----
@@ -253,10 +255,14 @@ static void line(int x, int y, int w, const char *s, int font, int align, int fl
   }
   dsn_text_box(x, y, w, dsn_line_height(font), s, n, font, align, 1, flags);
 }
+// On a touch screen the title follows CrossPoint's back arrow, which a tap makes Back.
 static int header(const char *title) {
+  const int h = imax(lineTitle, backSize);
   dsn_clear();
-  line(pad, pad, screenW - 2 * pad, title, DSN_FONT_TITLE, DSN_ALIGN_LEFT, DSN_TEXT_BOLD);
-  const int y = pad + lineTitle + pad / 2;
+  if (backSize) backArrow(pad / 2, pad + (h - backSize) / 2, backSize);
+  line(pad + backSize, pad + (h - lineTitle) / 2, screenW - 2 * pad - backSize, title, DSN_FONT_TITLE, DSN_ALIGN_LEFT,
+       DSN_TEXT_BOLD);
+  const int y = pad + h + pad / 2;
   dsn_fill(pad, y, screenW - 2 * pad, 2, DSN_BLACK);
   return y + pad;
 }
@@ -364,6 +370,7 @@ static void start(void) {
   screenW = dsn_screen_width();
   screenH = dsn_screen_height();
   hintH = info.hint_height;
+  backSize = info.has_touch ? imax(44, info.min_touch) : 0;
   lineSmall = dsn_line_height(DSN_FONT_SMALL);
   lineBody = dsn_line_height(DSN_FONT_BODY);
   lineTitle = dsn_line_height(DSN_FONT_TITLE);

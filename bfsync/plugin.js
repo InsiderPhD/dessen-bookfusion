@@ -163,6 +163,7 @@ CrossPoint.registerPlugin(async (root, api) => {
     const path = await inTurn(async () => {
       note('Downloading...');
       let to = await whereIs(book);
+      const fresh = !to;
       if (!to) {
         to = bookPath(book, false);
         // Another book of that title stays what it is.
@@ -174,6 +175,8 @@ CrossPoint.registerPlugin(async (root, api) => {
       if (!link || !link.url) throw new Error(r.status === 403 || r.status === 404 ? 'BookFusion does not offer this book for download' : 'BookFusion answered ' + r.status);
       await api.fetchToSd(link.url, to);
       await remember(book, to);
+      // Its first opening takes BookFusion's place, as sync.c's own does.
+      if (fresh) await save(api.dir + '/new-' + book.id + '.txt', '1');
       return to;
     });
     note('Saved to ' + path);

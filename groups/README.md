@@ -8,7 +8,7 @@ first row reaches the Authors, Series and Tags tabs, and Confirm there goes
 to the next one. Elsewhere Confirm opens a folder or a book. Back goes back.
 On a CrossPoint from before pull request #4876, Left and Right do the same as Up
 and Down. On touch screens, tap, or swipe up and down for pages and sideways
-for tabs.
+for tabs; the arrow at the top left goes back, as on CrossPoint's own screens.
 
 Series and tags are inside the books, so the first visit to either reads
 each EPUB once. That takes a while with a big library. To stop it, hold

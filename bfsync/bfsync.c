@@ -5,6 +5,7 @@
 // as a download leaves it.
 #include "core.h"
 #include "signin.h"
+static int autoOn;  // a bit per enum Trigger
 #include "library.h"
 
 #define MAX_BOOKS 12
@@ -27,7 +28,6 @@ static struct Place local;
 // ---- the list ----
 
 enum { ROW_LIBRARY, ROW_SETTINGS, ROW_AUTOMATIC, ROWS_ABOVE };  // row i is the book i - ROWS_ABOVE
-static int autoOn;  // a bit per enum Trigger
 static int every;   // which everyValue
 static void drawList(int selected) {
   int y = header("BookFusion");
@@ -91,11 +91,16 @@ static void findBooks(void) {
       e->id = id;
       e->percent = -1;
       e->note = NOTE_NONE;
-      if (loadLayout(path, &layout) && loadPlace(&layout, &local))
-        e->percent = (int)divide(local.fraction * 100 + NANO / 2, NANO);
       bookCount++;
     }
   }
+}
+
+// Their places, once the shelf is out of reply: it lists the book folders.
+static void findPlaces(void) {
+  for (int i = 0; i < bookCount; i++)
+    if (loadLayout(books[i].path, &layout, reply, sizeof reply) && loadPlace(&layout, &local))
+      books[i].percent = (int)divide(local.fraction * 100 + NANO / 2, NANO);
 }
 
 // ---- settings ----
@@ -258,6 +263,7 @@ int main(void) {
   const int len = dsn_config_path("app-events.jsonl", path, sizeof path);
   if (len > 0 && dsn_fs_read_at(path, len, 0, &b, 1) == 1) openProgram("sync.bin");
   findBooks();
+  findPlaces();
   takeResult();
   loadTriggers();
   for (int selected = bookCount ? ROWS_ABOVE : ROW_LIBRARY;;) {
@@ -279,6 +285,7 @@ int main(void) {
     } else {
       library();
       findBooks();  // their names were in the library's memory, and one may be new
+      findPlaces();
     }
   }
 }

@@ -12,6 +12,7 @@
 //   lines.txt  written here after a scan: the newest series, then the newest
 //              tags, a line each, for a launcher to show.
 #include "epubmeta.h"
+#include "back.h"
 
 #define SIDE 20
 #define TOP 10
@@ -27,6 +28,7 @@ static const char *const modeLabel[MODES] = {"Authors", "Series", "Tags"};
 static const char *const noneLabel[MODES] = {"No authors found.", "No series found.", "No tags found."};
 
 static int W, H, hintH, smallLh, bodyLh, hasTouch;
+static int backSide;  // CrossPoint's back arrow in the header, a square: 0 without touch
 
 // ---- memory ----
 
@@ -190,26 +192,22 @@ static void text(int x, int y, int w, const char *s, int n, int font, int align,
   if (w > 0 && n > 0) dsn_text_box(x, y, w, font == DSN_FONT_SMALL ? smallLh : bodyLh, s, n, font, align, 1, flags);
 }
 
-static int headerH(void) { return TOP + bodyLh + 10; }
+static int headerH(void) { return imax(TOP + bodyLh + 10, backSide + 3); }
 
+// On a touch screen, where Back goes somewhere, the title follows CrossPoint's
+// back arrow, which a tap makes Back.
 static void drawTitle(const char *title, int n, int back) {
-  const int indent = back && hasTouch ? 28 : 0;
-  if (indent) {
-    const int cy = TOP + bodyLh / 2;
-    for (int i = 0; i < 2; i++) {
-      dsn_line(SIDE + 10 + i, cy - 9, SIDE + 1 + i, cy, 2, DSN_BLACK);
-      dsn_line(SIDE + 1 + i, cy, SIDE + 10 + i, cy + 9, 2, DSN_BLACK);
-    }
-  }
-  if (hasTouch) dsn_back_button(0, 0, indent ? SIDE + 60 : 0, headerH());
-  text(SIDE + indent, TOP, W - 2 * SIDE - indent, title, n, DSN_FONT_BODY, DSN_ALIGN_LEFT, DSN_TEXT_BOLD);
-  dsn_fill(0, headerH() - 3, W, 3, DSN_BLACK);
+  const int indent = back ? backSide : 0, band = headerH() - 3;
+  if (indent) backArrow(SIDE / 2, (band - backSide) / 2, backSide);
+  else if (hasTouch) dsn_back_button(0, 0, 0, 0);
+  text(SIDE + indent, (band - bodyLh) / 2, W - 2 * SIDE - indent, title, n, DSN_FONT_BODY, DSN_ALIGN_LEFT, DSN_TEXT_BOLD);
+  dsn_fill(0, band, W, 3, DSN_BLACK);
 }
 
 // A screen of words: a title, then lines of its own.
 static void drawMessage(const char *title, const char *a, const char *b, const char *confirm) {
   dsn_clear();
-  drawTitle(title, slen(title), 0);
+  drawTitle(title, slen(title), 1);  // Back leaves
   const int y = headerH() + 24;
   dsn_text_box(SIDE, y, W - 2 * SIDE, 4 * bodyLh, a, slen(a), DSN_FONT_BODY, DSN_ALIGN_LEFT, 4, 0);
   dsn_text_box(SIDE, y + 4 * bodyLh + 8, W - 2 * SIDE, 4 * smallLh, b, slen(b), DSN_FONT_SMALL, DSN_ALIGN_LEFT, 4, 0);
@@ -740,7 +738,7 @@ static void draw(void) {
     char name[256];
     drawTitle(name, groupName(group(open_), name), 1);
   } else {
-    drawTitle(tabs ? "Authors & Series" : modeLabel[mode], slen(tabs ? "Authors & Series" : modeLabel[mode]), !tabs);
+    drawTitle(tabs ? "Authors & Series" : modeLabel[mode], slen(tabs ? "Authors & Series" : modeLabel[mode]), 1);
     if (tabs) drawTabs();
   }
   if (!rows) text(SIDE, y + 10, W - 2 * SIDE, noneLabel[mode], slen(noneLabel[mode]), DSN_FONT_SMALL, DSN_ALIGN_LEFT, 0);
@@ -846,6 +844,7 @@ int main(void) {
   H = dsn_screen_height();
   hintH = info.hint_height;
   hasTouch = info.has_touch;
+  backSide = hasTouch ? imax(44, info.min_touch) : 0;
   smallLh = dsn_line_height(DSN_FONT_SMALL);
   bodyLh = dsn_line_height(DSN_FONT_BODY);
   appLen = imax(0, dsn_fs_app_dir(appPath, sizeof appPath - 16));

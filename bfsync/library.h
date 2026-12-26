@@ -262,6 +262,9 @@ static int download(const struct Item *it, char *path, int cap, int again) {
     }
   }
   if (got > 0) {
+    char fresh[128];
+    // Not on the reader before: its first opening takes BookFusion's place.
+    if (!again) dsn_fs_write(fresh, ownFile("new-", it->id, fresh, sizeof fresh), "1", 1);
     rememberCopy(it->id, path);
     if (!writeId(it->id, path))
       pause(it->title, "The book is on the card, but its BookFusion id could not be saved, so it will not sync. Is the card full?");
@@ -288,7 +291,7 @@ static int isEpubFormat(const char *f) {
 // The book's cover from BookFusion, in the sizes the reader has made so far.
 // BookFusion has no request for one book: its entry is asked for where it was.
 static void refreshCover(const struct View *v, int position, const struct Item *it, const char *book) {
-  char image[128], folder[48], url[1024], text[4];
+  char image[128], folder[72], url[1024], text[4];
   int imageLen = 0;
   message(it->title, "Getting the cover from BookFusion...");
   dsn_refresh();
@@ -329,7 +332,8 @@ static void refreshCover(const struct View *v, int position, const struct Item *
     png = isPng;
   }
   int made = 0, wrong = 0;
-  const int n = putUint(folder, putText(folder, 0, sizeof folder, "/.crosspoint/epub_"), sizeof folder, stdHash(book, slen(book)));
+  findCache(book, folder, sizeof folder, reply, sizeof reply);  // what was in reply is done with
+  const int n = slen(folder);
   const int listed = dsn_fs_list(folder, n, object, sizeof object - 1);
   object[iclamp(listed, 0, sizeof object - 1)] = 0;
   for (const char *p = object; *p; p++) {
@@ -338,7 +342,7 @@ static void refreshCover(const struct View *v, int position, const struct Item *
     while (start[at] && p[at] == start[at]) at++;
     if (!start[at]) {
       const unsigned height = jsonUint(p + at, object + sizeof object);
-      char thumb[80];
+      char thumb[96];
       const int len = putText(thumb, putUint(thumb, putText(thumb, putText(thumb, 0, sizeof thumb, folder), sizeof thumb, "/thumb_"),
                                              sizeof thumb, height), sizeof thumb, ".bmp");
       while (*p && *p != '\n') p++;
@@ -447,7 +451,9 @@ static void openItem(const struct View *v, int position, struct Item *it) {
       continue;
     }
     it->have = 1;
-    if (choose(it->title, "Downloaded. Your place syncs once you have opened it.", done, 2) == 0) dsn_open_book(path, slen(path));
+    const char *const note = autoOn & 1 << ON_OPEN ? "Downloaded. It opens at your place on BookFusion."
+                                                   : "Downloaded. Your place syncs once you have opened it.";
+    if (choose(it->title, note, done, 2) == 0) dsn_open_book(path, slen(path));
     return;
   }
 }

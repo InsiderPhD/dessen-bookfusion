@@ -33,8 +33,15 @@ def s(text):
     return struct.pack("<I", len(b)) + b
 
 
-def cache(book):
+def legacy(book):
+    """The folder before CrossPoint's #4766, which it moves on the next open."""
     return f"{CARD}/.crosspoint/epub_{std_hash(book.encode())}"
+
+
+def cache(book):
+    """CrossPoint's: the path's hash, the book's size and its time."""
+    size = os.path.getsize(CARD + book) if os.path.exists(CARD + book) else 0
+    return f"{legacy(book)}_{size}_1497337856"
 
 
 def book_bin(sizes, titles, version=11):
@@ -129,13 +136,15 @@ def fresh(token=True):
 least = {}  # stack never used, by program
 
 
-def run(keys, shot=None, size="480x800", now=None, app=None):
+def run(keys, shot=None, size="480x800", now=None, app=None, board=None):
     write(CARD + "/.dessen/shelf.tsv", "".join(shelf))
     if os.path.exists(CARD + "/requests.txt"):
         os.remove(CARD + "/requests.txt")
     env = dict(os.environ, DESSEN_FS_ROOT=CARD, DESSEN_NET_ROOT=NET, DESSEN_HINTS="1", DESSEN_SCREEN=size)
     if now:
         env["DESSEN_NOW"] = str(now)
+    if board:
+        env["DESSEN_BOARD"] = board
     if shot:
         os.makedirs(SHOTS, exist_ok=True)
         env["DESSEN_SNAPSHOT"] = f"{SHOTS}/{shot}.png"
@@ -243,6 +252,17 @@ write(cache(B) + "/progress.bin", struct.pack("<HHHI", 3, 25, 30, 5))
 add_book(B, "Café & Crème", 12, None, (4, 0.1)); shelf.pop()
 log = sync(B)
 check("both moved: changed neither", progress(B)[0] == (3, 25, 30) and not posted(log, "/12/reading_position"), log)
+# The folder as an older CrossPoint named it; then beside an old copy's.
+add_book("/legacy.epub", "Legacy", 15, (3, 5, 20), None)
+os.rename(cache("/legacy.epub"), legacy("/legacy.epub"))
+sent = posted(sync("/legacy.epub"), "/15/reading_position")
+check("an older CrossPoint's folder", len(sent) == 1 and sent[0]["chapter_index"] == 3, sent)
+add_book("/two.epub", "Two copies", 16, (2, 5, 20), None)
+os.rename(cache("/two.epub"), legacy("/two.epub") + "_4_1")  # under another time
+write(legacy("/two.epub") + "_99_1497337856/book.bin", book_bin(SIZES, TITLES))
+write(legacy("/two.epub") + "_99_1497337856/progress.bin", struct.pack("<HHHI", 1, 1, 9, 5))
+sent = posted(sync("/two.epub"), "/16/reading_position")
+check("of two copies' folders, the one of the book's size", len(sent) == 1 and sent[0]["chapter_index"] == 2, sent)
 
 # One book, by hand.
 fresh()
@@ -538,6 +558,10 @@ check("nor on a first sync", progress(A)[0] == (2, 10, 40), progress(A))
 fresh(); add_book(A, "Pines", 11, (2, 10, 40), (3, .5))
 auto([event("reader.opening")], "c")
 check("but does when BookFusion is ahead", progress(A)[0][0] == 3, progress(A))
+fresh(); add_book(A, "Pines", 11, (0, 0, 40), (3, .5))
+write(CARD + "/app/new-11.txt", "1")  # just downloaded
+auto([event("reader.opening")])
+check("a new download opens at BookFusion's place, unasked", progress(A)[0][0] == 3 and not os.path.exists(CARD + "/app/new-11.txt"), progress(A))
 
 synced(); read_to(2, 20, 40)
 log = auto([event("sleep.enter", at=NOW - 9000), event("reader.opening")], "c")
@@ -821,6 +845,12 @@ check("the next page", [a["page"] for a in asked(log)] == [1, 2], log)
 out, log = run("cnc" + ">" + ">" + ">", "books-swiped")
 out, log = run("cnc<<<", "books-last")
 check("swipes to the last page, no further", [a["page"] for a in asked(log)] == [1, 2, 3], log)
+# On a touch screen the header has CrossPoint's back arrow: a tap there is Back.
+out, log = run("cc", "touch-library", board="both")
+out, log = run("c" + "t20,30;" + "cc", board="both")
+check("the header's arrow goes back", not asked(log), log)
+out, log = run("", board="buttons")
+check("and there is none without touch", "bitmap 6,12 " not in out and "text 12,12 BookFusion" in out, out[:300])
 out, log = run("cnnc")
 check("currently reading", asked(log)[0] == {"page": 1, "per_page": 8, "sort": "last_read_at-desc", "list": "currently_reading"}, log)
 got = [asked(run("c" + "n" * i + "c")[1])[0].get("list") for i in (3, 4, 5)]
@@ -897,12 +927,15 @@ out, log = run("cncccnc")
 check("and can be left", not any("fetch" in l for l in log), log)
 out, log = run("cncccc")
 check("or taken", os.path.exists(DUNE), log)
+check("and marked new, for its first opening", os.path.exists(CARD + "/app/new-21.txt"))
 # Downloaded in its place (the reader keeps a download aside until it ends), a
 # copy that comes broken is not kept, and nor is the old one it replaced.
 for data, kept in ((EPUB + b"2", EPUB + b"2"), (EPUB[:999], None)):
     library_card(); offer(21, EPUB if False else data)
     write(DUNE, EPUB); write(DUNE + ".meta.json", '{"bookfusion_id":21}')
+    if os.path.exists(CARD + "/app/new-21.txt"): os.remove(CARD + "/app/new-21.txt")
     out, log = run("cncc" + "nnc")
+    check("a copy downloaded again is not new", not os.path.exists(CARD + "/app/new-21.txt"))
     # A ZIP ends with its record, so a byte after it still reads as whole.
     check("downloading again", (open(DUNE, "rb").read() == kept) if kept else not os.path.exists(DUNE), os.listdir(CARD + "/BookFusion"))
 

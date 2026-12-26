@@ -16,11 +16,14 @@ delete it.
    shows a code to enter on your phone, and a QR code for the page to enter it on.
 2. Pick a list (all books, currently reading, favorites, plan to read,
    completed, or a shelf of your own) or search, then pick a book to download it.
-3. Read it. Your place syncs once you have opened the book.
+3. Read it. With **When I open a book** on (under Automatic sync), a new download
+   opens at your place on BookFusion. Otherwise your place syncs once you have
+   opened the book.
 4. To sync, pick a book on the first screen: it shows both places and you choose
    one. Or turn on **Automatic sync**.
 
-Back stops a download and keeps nothing of it. A book over 10 MB asks first. A
+On a touch screen the arrow at the top left is Back, as on CrossPoint's own
+screens. Back stops a download and keeps nothing of it. A book over 10 MB asks first. A
 book already on the reader is marked **On this reader**; open it there to read
 it, refresh its cover, download it again or unlink it.
 
@@ -63,7 +66,7 @@ on:
 |---|---|
 | When I close a book | Syncs that book behind Home, once you leave the buttons alone for 2 seconds. |
 | When the reader sleeps | Syncs it once the sleep screen is up. |
-| When I open a book | Opens the book at once, and looks behind the page whether BookFusion has a newer place. Asks before it jumps there. Also when the reader wakes into a book. |
+| When I open a book | Opens the book at once, and looks behind the page whether BookFusion has a newer place. Asks before it jumps there, except the first time you open a book you have just downloaded. Also when the reader wakes into a book. |
 | While I read | Sends your place, highlights, bookmarks and time at every chapter, 5% or 10%, behind the page. It never moves the page, and brings no highlights. |
 | Sync Progress in the book's menu | For a BookFusion book the reader's own menu entry opens this app's sync screen, then goes back to the book. |
 

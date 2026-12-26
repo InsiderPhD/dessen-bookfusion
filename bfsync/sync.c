@@ -261,7 +261,7 @@ static int card(int x, int y, int w, const char *where, const struct Place *p, c
 static void openLayout(const struct Entry *e, int *have) {
   local.known = remote.known = 0;
   layout.page = layout.pages = 0;
-  *have = loadLayout(e->path, &layout);
+  *have = loadLayout(e->path, &layout, (char *)&shared, sizeof shared);  // nothing in it yet
   if (*have) loadPlace(&layout, &local);
 }
 
@@ -485,6 +485,10 @@ static int offlineLately(int set) {
 // keeps the page or Home on the screen until this waits for an answer.
 static void syncQuietly(struct Entry *e, enum Trigger why) {
   int have, status;
+  char path[128];
+  // Downloaded and not opened till now: its place is BookFusion's, unasked. Only
+  // this once, also when this opening cannot sync.
+  const int fresh = why == ON_OPEN && dsn_fs_delete(path, ownFile("new-", e->id, path, sizeof path)) == 0;
   openLayout(e, &have);
   if (!have || !token[0]) return;  // its chapters are not known yet, or nobody signed in
   if (why != ON_SLEEP && offlineLately(0)) return;
@@ -509,7 +513,7 @@ static void syncQuietly(struct Entry *e, enum Trigger why) {
     // A first sync says nothing of a place behind this one: closing the book asks.
     if (note == NOTE_ASK && !b.known && remote.inBook < local.inBook) return;
     if (note != NOTE_MOVED && note != NOTE_ASK) return;
-    const int choice = local.known ? askPlace(e, KEEP_LOCAL) : USE_REMOTE;
+    const int choice = local.known && !fresh ? askPlace(e, KEEP_LOCAL) : USE_REMOTE;
     if (choice == USE_REMOTE) applyRemote(e);
     // Not asked again until one side moves.
     if (choice == KEEP_LOCAL) saveBaseline(e->id, &layout, &local, &remote);

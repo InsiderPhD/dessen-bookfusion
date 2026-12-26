@@ -54,7 +54,7 @@ struct Place {
 };
 
 struct Layout {
-  char cache[40];  // the book's folder
+  char cache[64];  // the book's folder
   unsigned lut, chapters, tocs, size;
   unsigned page, pages;  // as the saved place has them
 };
@@ -63,7 +63,7 @@ static int cacheFile(const struct Layout *l, const char *name, char *out, int ca
   return putText(out, putText(out, 0, cap, l->cache), cap, name);
 }
 static int readLayoutBytes(const struct Layout *l, unsigned offset, void *out, int n) {
-  char path[64];
+  char path[96];
   return dsn_fs_read_at(path, cacheFile(l, "/book.bin", path, sizeof path), offset, out, n) == n;
 }
 static unsigned readWord(const struct Layout *l, unsigned offset, int *ok) {
@@ -83,13 +83,40 @@ static unsigned sizeThrough(const struct Layout *l, unsigned chapter, int *toc, 
   return dsn__le(b, 4);
 }
 
+// Whether a file is `size` bytes long: there is no call that says how long.
+static int sizeIs(const char *path, unsigned size) {
+  char b;
+  const int n = slen(path);
+  return size && dsn_fs_read_at(path, n, size - 1, &b, 1) == 1 && dsn_fs_read_at(path, n, size, &b, 1) <= 0;
+}
+
+// The book's cache folder. CrossPoint names it epub_<hash>_<size>_<time> since
+// its #4766, and moves an older epub_<hash> there when the book is next opened.
+// The time is not to be had here, so the folder is looked for in a listing of
+// /.crosspoint, made in `list`. Of copies the book had, the one of its size.
+static void findCache(const char *book, char *out, int cap, char *list, int listCap) {
+  const int n = putUint(out, putText(out, 0, cap, "/.crosspoint/epub_"), cap, stdHash(book, slen(book)));
+  const int listed = dsn_fs_list("/.crosspoint", 12, list, listCap - 1);
+  if (listed <= 0) return;  // none, or too many to list: the old name
+  list[listed] = 0;
+  for (char *p = list, *line; *p; p += *p != 0) {
+    int at = 13;
+    for (line = p - 13; *p && *p != '\n'; p++) {}
+    while (at < n && line[at] == out[at]) at++;
+    // epub_<hash>_<size>_<time>/: a copy before this one only if it has the size
+    if (at < n || line[at] != '_' || (out[n] && !sizeIs(book, jsonUint(line + at + 1, p)))) continue;
+    p[-1] = 0;  // the slash
+    putText(out, n, cap, line + at);
+  }
+}
+
 // Finds the book's cached layout. 0 until it was opened once, or when its
 // file does not read as the layout this app knows (book.bin v10 and v11: a
-// later one passes as long as the parts used here have not moved).
-static inline int loadLayout(const char *book, struct Layout *l) {
+// later one passes as long as the parts used here have not moved). `list` is
+// room for a listing of /.crosspoint, a few KB.
+static inline int loadLayout(const char *book, struct Layout *l, char *list, int listCap) {
   unsigned char head[9];
-  putUint(l->cache, putText(l->cache, 0, sizeof l->cache, "/.crosspoint/epub_"), sizeof l->cache,
-          stdHash(book, slen(book)));
+  findCache(book, l->cache, sizeof l->cache, list, listCap);
   if (!readLayoutBytes(l, 0, head, 9) || head[0] < 10) return 0;
   l->lut = dsn__le(head + 1, 4);
   l->chapters = dsn__le(head + 5, 2);
@@ -121,7 +148,7 @@ static int locate(const struct Layout *l, struct Place *p) {
 // The place the reader saved.
 static inline int loadPlace(struct Layout *l, struct Place *p) {
   unsigned char b[10];
-  char path[64];
+  char path[96];
   p->known = 0;
   const int n = dsn_fs_read(path, cacheFile(l, "/progress.bin", path, sizeof path), b, sizeof b);
   if (n != 4 && n != 6 && n != 10) return 0;
