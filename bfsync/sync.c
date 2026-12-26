@@ -283,6 +283,7 @@ static void finishSummary(int n) {
   n = addCount(n, timeRefused, "reading session refused", "reading sessions refused");
   n = addCount(n, imax(0, clipsFailed), "highlight refused", "highlights refused");
   if (clipsFailed < 0) n = putText(summary, n ? putText(summary, n, sizeof summary, ", ") : 0, sizeof summary, "highlights could not all be read or saved");
+  if (filesFull) n = putText(summary, n ? putText(summary, n, sizeof summary, ", ") : 0, sizeof summary, "some not added: too many here");
   if (marksRefused) {
     n = putText(summary, n ? putText(summary, n, sizeof summary, ", ") : 0, sizeof summary, "bookmarks refused: error ");
     n = putUint(summary, n, sizeof summary, (unsigned)marksRefused);
@@ -290,7 +291,7 @@ static void finishSummary(int n) {
   if (!n) putText(summary, 0, sizeof summary, "Everything is up to date");
 }
 static void clearCounts(void) {
-  clipsSent = clipsTaken = clipsDeleted = clipsRemoved = clipsFailed = marksSent = marksTaken = marksRefused = minutesSent = timeRefused = 0;
+  clipsSent = clipsTaken = clipsDeleted = clipsRemoved = clipsFailed = filesFull = marksSent = marksTaken = marksRefused = minutesSent = timeRefused = 0;
 }
 
 // What a book has on each side: "3 bookmarks, 4 highlights". Only told when asked

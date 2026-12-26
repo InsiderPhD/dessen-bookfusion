@@ -20,7 +20,7 @@ RUNNER = $(DESSEN)/build/dessen
 # BookFusion is two programs in one folder, bfsync.c (app.bin) and sync.c.
 build/bfsync.bin build/sync.bin: MARCH = rv32imc
 build/bfsync.bin: APPFLAGS += -msave-restore -Wl,--defsym=APP_STACK=6144
-build/sync.bin: APPFLAGS += -msave-restore -Wl,--defsym=APP_STACK=4096
+build/sync.bin: APPFLAGS += -msave-restore -Wl,--defsym=APP_STACK=3840
 
 all: $(APPS:%=build/%.bin) build/sync.bin
 
@@ -72,7 +72,7 @@ build/test-%.bin: bfsync/%.c tests/log_requests.h $(HEADERS)
 	$(BUILD) -march=rv32imc -msave-restore -Wl,--defsym=APP_STACK=$(STACK) -Wl,--defsym=APP_MEM=0x20000 -DLOG_REQUESTS -DSTACK=$(STACK) $< -lgcc -o build/test-$*.elf
 	$(RISCV)objcopy -O binary build/test-$*.elf $@
 build/test-bfsync.bin: STACK = 6144
-build/test-sync.bin: STACK = 4096
+build/test-sync.bin: STACK = 3840
 test: build/test-bfsync.bin build/test-sync.bin
 	python3 tests/test_bfsync.py $(RUNNER)-rvc build/test-bfsync.bin build/test-sync.bin build/test build/shots/bfsync
 .PHONY: all sd shots clean test

@@ -10,7 +10,6 @@
 #define MAX_PASSED 256  // in each of the two lists
 #define MAX_MARKS 128  // as many as the reader syncs itself
 #define MARK_NAME 128  // bytes of a name the reader takes
-#define MARKS_FILE 48000  // it does not read one of 50,000 bytes
 
 static int marksSent, marksTaken, marksRefused, marksThere = -1;
 // The path of the reader's file, where syncHighlights() has its keys later.
@@ -135,14 +134,24 @@ static int markObject(const struct Mark *m) {
   return n;
 }
 
-// Puts `count` bookmarks in front of the reader's `had`, in its file: a new one is
-// written elsewhere and takes its place when whole. Whether it did.
+// Where the reader's new file waits until it is in place.
+static int marksBackup(const struct Entry *e, char *path, int cap) { return ownFile("marks-new-", e->id, path, cap); }
+
+// Puts `count` bookmarks in front of the reader's `had`, in its file, made whole
+// in memory. Whether it did.
 static int addMarks(const struct Entry *e, int count, int had) {
   static const char list[] = "\"bookmarks\"";
-  char fresh[128], old[128];
-  const int len = slen(marksFile), freshLen = ownFile("new-", e->id, fresh, sizeof fresh);
-  const int oldLen = ownFile("old-", e->id, old, sizeof old);
-  int n = dsn_fs_read_at(marksFile, len, 0, object, sizeof object), at = 0, size;
+  char path[128];
+  const int len = slen(marksFile);
+  // Made from the answer, which the new file takes the place of.
+  for (int i = 0; i < count; i++) {
+    const int n = markObject(&passed->mark[i]), pathLen = ownFile("mark-", (unsigned)i + 1, path, sizeof path);
+    if (n <= 1 || pathLen <= 0 || dsn_fs_write(path, pathLen, object, n) < 0) {
+      dropOwn("mark-", i + 1);
+      return 0;
+    }
+  }
+  int n = dsn_fs_read_at(marksFile, len, 0, object, sizeof object), at = 0;
   const int exists = n > 0;
   if (!exists) n = putText(object, 0, sizeof object, "{\"bookmarks\":[");
   // Up to the list's bracket. What else is in the file follows the list.
@@ -152,31 +161,45 @@ static int addMarks(const struct Entry *e, int count, int had) {
     for (int k = i + (int)sizeof list - 1; same && k < n && !at; k++)
       if (object[k] == '[') at = k + 1;
   }
-  if (!at || (had && !exists)) return 0;
-  dsn_fs_delete(fresh, freshLen);
-  int ok = dsn_fs_append(fresh, freshLen, object, size = at) >= 0;
-  for (int i = 0; ok && i < count; i++) {
-    n = markObject(&passed->mark[i]);
-    if (i + 1 < count || had) n = putText(object, n, sizeof object, ",");
-    ok = n > 1 && dsn_fs_append(fresh, freshLen, object, n) >= 0;
-    size += n;
+  if (!at || (had && !exists)) {
+    dropOwn("mark-", count);
+    return 0;
   }
-  while (ok && exists && (n = dsn_fs_read_at(marksFile, len, (unsigned)at, object, sizeof object)) > 0) {
-    ok = dsn_fs_append(fresh, freshLen, object, n) >= 0;
-    at += n;
-    size += n;
+  out.at = reply;  // up to marksFile
+  out.cap = (int)(marksFile - reply);
+  out.have = 0;
+  out.ok = 1;
+  put(object, at);
+  for (int i = 0; i < count; i++) {
+    const int pathLen = ownFile("mark-", (unsigned)i + 1, path, sizeof path);
+    putRead(path, pathLen, 0, -1);
+    if (i + 1 < count || had) put(",", 1);
   }
-  ok = ok && (exists ? n == 0 : dsn_fs_append(fresh, freshLen, "]}", 2) >= 0) && size < MARKS_FILE;
-  if (ok && exists) {
-    dsn_fs_delete(old, oldLen);
-    ok = dsn_fs_rename(marksFile, len, old, oldLen) >= 0;
+  if (exists) putRead(marksFile, len, (unsigned)at, -1);
+  else put("]}", 2);
+  dropOwn("mark-", count);
+  if (!out.ok) {
+    filesFull = 1;
+    return 0;
   }
-  if (ok && dsn_fs_rename(fresh, freshLen, marksFile, len) < 0) {
-    ok = 0;
-    if (exists) dsn_fs_rename(old, oldLen, marksFile, len);
+  const int backupLen = marksBackup(e, path, sizeof path);
+  return backupLen > 0 && writeWhole(marksFile, path, out.at, out.have);
+}
+
+// A sync cut off between its two writes leaves the new file only in the backup.
+static void recoverMarks(const struct Entry *e) {
+  char backup[128], b[1];
+  const int backupLen = marksBackup(e, backup, sizeof backup);
+  if (backupLen <= 0 || dsn_fs_read_at(backup, backupLen, 0, b, 1) != 1) return;
+  bookmarksFile(e->path, marksFile, MARKS_PATH);
+  const int len = slen(marksFile), cap = (int)(marksFile - reply);
+  // With the reader's file there, the new one never took its place: those
+  // bookmarks are not counted as here, and come down again.
+  if (dsn_fs_read_at(marksFile, len, 0, b, 1) != 1) {
+    const int n = dsn_fs_read(backup, backupLen, reply, cap);
+    if (n <= 0 || n >= cap || dsn_fs_write(marksFile, len, reply, n) < 0) return;
   }
-  dsn_fs_delete(ok ? old : fresh, ok ? oldLen : freshLen);
-  return ok;
+  dsn_fs_delete(backup, backupLen);
 }
 
 #define MARKS_PAGE 30  // of some 260 bytes each
@@ -233,9 +256,6 @@ static void takePage(const struct Entry *e) {
   }
   if (!count) return;
   bookmarksFile(e->path, marksFile, MARKS_PATH);
-  char old[128];  // put back if a run was cut off between its two renames: no rename replaces a file
-  const int oldLen = ownFile("old-", e->id, old, sizeof old);
-  dsn_fs_rename(old, oldLen, marksFile, slen(marksFile));
   openObjects(&r, marksFile, 0, 3);
   while ((n = nextObject(&r, object, sizeof object)) != 0) {
     struct Place at;
@@ -328,6 +348,7 @@ static int sendBookmarks(const struct Entry *e) {
 // What BookFusion will not have is told, and does not hold up the rest. Nor does it
 // sign the reader out: the same sign-in was good for the place a moment ago.
 static int syncBookmarks(const struct Entry *e, int pull) {
+  recoverMarks(e);
   int status = pull ? takeBookmarks(e) : 200;
   if (status == 200) status = sendBookmarks(e);
   if (status > 200) marksRefused = status, status = 200;

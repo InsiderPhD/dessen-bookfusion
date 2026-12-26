@@ -39,6 +39,7 @@ static struct {
 #define LINKS_MAGIC 0x4831
 
 static int clipsSent, clipsTaken, clipsRemoved, clipsDeleted, clipsFailed;
+static int filesFull;  // something was left out: the reader's file would not fit in memory
 
 static void setState(struct Link *l, enum State s) { l->chapter = (unsigned short)(CHAPTER(l) | (unsigned)s << 13); }
 static void loadLinks(unsigned id) {
@@ -95,13 +96,15 @@ static int readClips(const struct ClipFile *f, unsigned at, void *out, int n) {
 // back to, put in its place); 0: none; -1: not one this app can read.
 static int openClips(const char *book) {
   unsigned char b[4];
-  char backup[72];
   clips.len = clipPath(book, "", clips.path, sizeof clips.path);
   clips.count = 0;
   if (!readClips(&clips, 0, b, 3)) {
-    const int n = clipPath(book, ".bak", backup, sizeof backup);
-    if (dsn_fs_rename(backup, n, clips.path, clips.len) < 0) return 0;
-    if (!readClips(&clips, 0, b, 3)) return -1;
+    // Read where it is: the reader puts it back itself when it opens the book.
+    clips.len = clipPath(book, ".bak", clips.path, sizeof clips.path);
+    if (!readClips(&clips, 0, b, 3)) {
+      clips.len = clipPath(book, "", clips.path, sizeof clips.path);
+      return 0;
+    }
   }
   clips.version = b[0];
   clips.count = b[1] | b[2] << 8;
@@ -148,104 +151,124 @@ static unsigned clipKey(const struct ClipFile *f, const struct Clip *c, int *ok)
   return h;
 }
 
-// A new file is gathered in memory and added to the card a block at a time.
+// A new file is made whole in memory and written at once: the firmware has no
+// call that adds to a file. In `shared`, which holds nothing else by then.
 static struct {
-  char path[128];
-  int len, have, ok;
+  char *at;
+  int cap, have, ok;
 } out;
 static void put(const void *data, int n) {
-  for (int i = 0; i < n; i++) {
-    reply[out.have++] = ((const char *)data)[i];
-    if (out.have == 4096) {
-      out.ok = out.ok && dsn_fs_append(out.path, out.len, reply, out.have) >= 0;
-      out.have = 0;
-    }
+  if (!out.ok || n > out.cap - out.have) {
+    out.ok = 0;
+    return;
   }
+  __builtin_memcpy(out.at + out.have, data, (unsigned)n);
+  out.have += n;
 }
-static int putDone(void) {
-  if (out.have) out.ok = out.ok && dsn_fs_append(out.path, out.len, reply, out.have) >= 0;
-  out.have = 0;
-  return out.ok;
-}
-static void putClipText(const struct ClipFile *f, const struct Clip *c) {
-  char part[256];
-  for (unsigned at = 0; at < c->textLen && out.ok;) {
-    const int n = imin((int)(c->textLen - at), sizeof part);
-    out.ok = readClips(f, c->text + at, part, n);
-    put(part, n);
-    at += (unsigned)n;
-  }
+// n bytes of the file at path, from `at`, straight into the new one; n < 0:
+// the rest of it, which must end inside.
+static void putRead(const char *path, int len, unsigned at, int n) {
+  const int room = out.cap - out.have, want = n < 0 ? room : n;
+  const int got = !out.ok || want > room ? -1 : want ? dsn_fs_read_at(path, len, at, out.at + out.have, want) : 0;
+  if (got < 0 || (n < 0 ? got >= room : got != n)) out.ok = 0;
+  else out.have += got;
 }
 static void putString(const char *s) {
   const unsigned n = (unsigned)slen(s);
   put(&n, 4);
   put(s, (int)n);
 }
+// The new file first in `backup`, which the reader takes when the file is
+// missing, then in its place. Whether the file, or the backup, has it whole.
+static int writeWhole(const char *path, const char *backup, const void *data, int n) {
+  const int len = slen(path), backupLen = slen(backup);
+  if (dsn_fs_write(backup, backupLen, data, n) < 0) {
+    dsn_fs_delete(backup, backupLen);
+    return 0;
+  }
+  if (dsn_fs_write(path, len, data, n) < 0) {
+    dsn_fs_delete(path, len);  // a part of it would be read in place of the backup
+    return 1;
+  }
+  dsn_fs_delete(backup, backupLen);
+  return 1;
+}
+
+// Files of the app's that wait for a new one to be made: name1, name2...
+static void dropOwn(const char *name, int count) {
+  char path[128];
+  while (count > 0) dsn_fs_delete(path, ownFile(name, (unsigned)count--, path, sizeof path));
+}
+// One from BookFusion waits in two, its record and its text.
+static int takenFile(int k, int text, char *path, int cap) { return ownFile(text ? "quote-" : "taken-", (unsigned)k + 1, path, cap); }
+static void dropTaken(int count) {
+  dropOwn("taken-", count);
+  dropOwn("quote-", count);
+}
+static unsigned clipsEnd;    // where the reader's file ends, so how much of `out` it takes
+static unsigned clipsBytes;  // and those taken
+
+// A clip into the new file, its record and then its text from path, or nothing
+// if it is gone. Its place, when found, goes into the record.
+static int putClip(const unsigned char *raw, const char *path, int len, unsigned text, unsigned textLen) {
+  const int from = out.have;
+  put(raw, RECORD + 2);
+  putRead(path, len, text, (int)textLen);
+  if (!out.ok) return 0;
+  unsigned char *const record = (unsigned char *)out.at + from;
+  const unsigned key = hashMore(hashMore(hashMore(2166136261u, raw, 2), raw + AT_STAMP, 4), record + RECORD + 2, (int)textLen);
+  const int which = linkOf(key);
+  const struct Link *const l = which < 0 ? 0 : &links.link[which];
+  if (l && STATE(l) == LINK_GONE) {
+    out.have = from;
+    return 0;
+  }
+  if (l && STATE(l) == LINK_PLACED)
+    for (int k = 0; k < 4; k++) {
+      record[AT_OFFSETS + k] = (unsigned char)(l->start >> 8 * k);
+      record[AT_OFFSETS + 4 + k] = (unsigned char)((l->start + l->length) >> 8 * k);
+    }
+  return 1;
+}
 
 // Writes the book's clips anew: without those gone, with the places found, and
-// with those in `taken`, the ones from BookFusion. The old file stays until the
-// new one is whole, as when the reader itself writes it.
-static int rewriteClips(const struct Entry *e, int had, int added, const char *takenPath) {
+// with the `added` from BookFusion.
+static int rewriteClips(const struct Entry *e, int had, int added) {
   struct Clip c;
-  int gone = 0, ok = 1;
+  int gone = 0, written = 0;
   for (int i = 0; i < links.count; i++) gone += STATE(&links.link[i]) == LINK_GONE;
-  out.len = clipPath(e->path, ".tmp", out.path, sizeof out.path);
+  out.at = (char *)&shared;
+  out.cap = sizeof shared;
   out.have = 0;
   out.ok = 1;
-  dsn_fs_delete(out.path, out.len);
   const int total = clips.count - gone + added;
   const unsigned char start[3] = {4, (unsigned char)total, (unsigned char)(total >> 8)};
   put(start, 3);
   if (had) {
-    char part[64];
-    for (unsigned at = 3; at < clips.first && out.ok;) {
-      const int n = imin((int)(clips.first - at), sizeof part);
-      out.ok = readClips(&clips, at, part, n);
-      put(part, n);
-      at += (unsigned)n;
-    }
+    putRead(clips.path, clips.len, 3, (int)clips.first - 3);
   } else {
     putString(e->title);
     putString("");
     putString(e->path);
   }
-  struct ClipFile taken = {.version = 4, .count = added};
-  taken.len = putText(taken.path, 0, sizeof taken.path, takenPath);
-  int written = 0;
-  for (int pass = 0; pass < 2; pass++) {
-    const struct ClipFile *const f = pass ? &taken : &clips;
-    unsigned at = f->first;
-    for (int i = 0; i < f->count && out.ok; i++) {
-      if (!readClip(f, at, &c)) return 0;
-      at = c.next;
-      const int which = linkOf(clipKey(f, &c, &ok));
-      if (!ok) return 0;
-      const struct Link *const l = which < 0 ? 0 : &links.link[which];
-      if (l && STATE(l) == LINK_GONE) continue;
-      if (l && STATE(l) == LINK_PLACED)
-        for (int k = 0; k < 4; k++) {
-          c.raw[AT_OFFSETS + k] = (unsigned char)(l->start >> 8 * k);
-          c.raw[AT_OFFSETS + 4 + k] = (unsigned char)((l->start + l->length) >> 8 * k);
-        }
-      put(c.raw, sizeof c.raw);
-      putClipText(f, &c);
-      written++;
-    }
+  unsigned at = clips.first;
+  for (int i = 0; i < clips.count && out.ok; i++) {
+    if (!readClip(&clips, at, &c)) return 0;
+    at = c.next;
+    written += putClip(c.raw, clips.path, clips.len, c.text, c.textLen);
   }
-  if (!putDone() || written != total) return 0;
-  char backup[72];
-  const int n = clipPath(e->path, ".bak", backup, sizeof backup);
-  if (had) {
-    dsn_fs_delete(backup, n);
-    if (dsn_fs_rename(clips.path, clips.len, backup, n) < 0) return 0;
+  for (int k = 0; k < added && out.ok; k++) {
+    char path[128];
+    int n = takenFile(k, 0, path, sizeof path);
+    if (n <= 0 || dsn_fs_read(path, n, c.raw, sizeof c.raw) != (int)sizeof c.raw) return 0;
+    n = takenFile(k, 1, path, sizeof path);
+    written += putClip(c.raw, path, n, 0, c.raw[RECORD] | (unsigned)c.raw[RECORD + 1] << 8);
   }
-  if (dsn_fs_rename(out.path, out.len, clips.path, clips.len) >= 0) {
-    // Left there, it would come back should the file ever go.
-    if (had) dsn_fs_delete(backup, n);
-    return 1;
-  }
-  if (had) dsn_fs_rename(backup, n, clips.path, clips.len);
-  return 0;
+  if (!out.ok || written != total) return 0;
+  char path[72], backup[72];
+  clipPath(e->path, "", path, sizeof path);
+  clipPath(e->path, ".bak", backup, sizeof backup);
+  return writeWhole(path, backup, out.at, out.have);
 }
 
 // ---- BookFusion's ----
@@ -408,10 +431,19 @@ static int takeHighlight(const char *from, const char *end, unsigned id) {
     key = hashMore(hashMore(hashMore(2166136261u, c.raw, 2), c.raw + AT_STAMP, 4), quote, n);
     later++;
   } while (linkOf(key) >= 0);
-  if (dsn_fs_append(out.path, out.len, c.raw, sizeof c.raw) < 0 || dsn_fs_append(out.path, out.len, quote, n) < 0) {
+  // Left for another sync if the reader's file would not fit in memory with it.
+  if (clipsEnd + clipsBytes + RECORD + 2 + (unsigned)n > sizeof shared) {
+    filesFull = 1;
+    return -1;
+  }
+  char path[128];
+  int len = takenFile(clipsTaken, 0, path, sizeof path);
+  if (len <= 0 || dsn_fs_write(path, len, c.raw, sizeof c.raw) < 0 || (len = takenFile(clipsTaken, 1, path, sizeof path)) <= 0 ||
+      dsn_fs_write(path, len, quote, n) < 0) {
     out.ok = 0;
     return -1;
   }
+  clipsBytes += RECORD + 2 + (unsigned)n;
   addLink(key, id, start, stop, chapter, first && last && *first != 'n' && stop > start && stop - start < 65536 ? LINK_FAR : LINK_DONE);
   clipsTaken++;
   return links.count - 1;
@@ -536,6 +568,8 @@ static int syncHighlights(const struct Entry *e, int pull) {
   struct Clip c;
   int status = 200, ok = 1;
   const int had = openClips(e->path);
+  // A new file: its title and path, and room for the error of a guess.
+  clipsEnd = had ? clips.first : (unsigned)(3 + 12 + slen(e->title) + slen(e->path));
   if (had < 0) {
     clipsFailed = -1;
     return 200;
@@ -552,6 +586,7 @@ static int syncHighlights(const struct Entry *e, int pull) {
       return 200;
     }
     at = c.next;
+    clipsEnd = at;
     const int l = linkOf(keys[i]);
     if (l >= 0) seen[l >> 3] |= (unsigned char)(1 << (l & 7));
   }
@@ -571,18 +606,14 @@ static int syncHighlights(const struct Entry *e, int pull) {
   const int before = links.count;
   if ((status = sendClips(e, keys)) != 200 || !pull) return status;
 
-  char takenPath[128];
-  const int takenLen = dsn_config_path("taken.txt", takenPath, sizeof takenPath);
   int added = 0;
-  if (takenLen <= 0) return 200;
-  dsn_fs_delete(takenPath, takenLen);
-  out.len = putText(out.path, 0, sizeof out.path, takenPath);
   out.ok = 1;
   clipsTaken = 0;
+  clipsBytes = 0;
   status = takeHighlights(e, before, &added);
   if (status != 200 || !out.ok) {
     // Nothing is kept of half a list.
-    dsn_fs_delete(takenPath, takenLen);
+    dropTaken(clipsTaken + 1);
     loadLinks(e->id);
     clipsTaken = 0;
     if (status == 200) clipsFailed = -1;
@@ -591,8 +622,8 @@ static int syncHighlights(const struct Entry *e, int pull) {
   int gone = 0;
   for (int i = 0; i < links.count; i++) gone += STATE(&links.link[i]) == LINK_GONE;
   if (placeHighlights() + added + gone > 0) {
-    if (!rewriteClips(e, had, added, takenPath)) {
-      dsn_fs_delete(takenPath, takenLen);
+    if (!rewriteClips(e, had, added)) {
+      dropTaken(added);
       clipsTaken = 0;
       clipsFailed = -1;
       return 200;  // the links stay as they were saved
@@ -602,7 +633,7 @@ static int syncHighlights(const struct Entry *e, int pull) {
       else if (STATE(&links.link[i]) == LINK_PLACED) setState(&links.link[i], LINK_DONE);
     }
   }
-  dsn_fs_delete(takenPath, takenLen);
+  dropTaken(added);
   saveLinks(e->id);
   return 200;
 }

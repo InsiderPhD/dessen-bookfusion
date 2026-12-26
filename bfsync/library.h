@@ -232,26 +232,9 @@ static int fetchBook(const struct Item *it, const char *dest) {
   return dsn_fetch_to_sd(request, n + 4, dest, slen(dest));
 }
 
-static void besides(char *out, const char *path, const char *after) { putText(out, putText(out, 0, PATH_CAP, path), PATH_CAP, after); }
-
-// The book in place of the copy at `path`, which stays until the new one is whole.
-static int replaceBook(const char *path, const char *fresh) {
-  char old[PATH_CAP];
-  besides(old, path, ".old");
-  dsn_fs_delete(old, slen(old));
-  if (dsn_fs_rename(path, slen(path), old, slen(old)) < 0) return 0;
-  if (dsn_fs_rename(fresh, slen(fresh), path, slen(path)) < 0) {
-    dsn_fs_rename(old, slen(old), path, slen(path));
-    return 0;
-  }
-  dsn_fs_delete(old, slen(old));
-  return 1;
-}
-
 // 1: the book is on the card, at path, where a copy already was if `again`.
 static int download(const struct Item *it, char *path, int cap, int again) {
   enum Folder folder = (enum Folder)settings.folder;
-  char fresh[PATH_CAP];
   int got = DSN_ERR_IO;
   message(it->title, "Downloading from BookFusion... A large book can take a few minutes. Press Back to stop.");
   drawHints("Stop\n", 0);
@@ -262,11 +245,12 @@ static int download(const struct Item *it, char *path, int cap, int again) {
       // Another book of that title stays what it is.
       if (fileExists(path) && bookId(path) != it->id) bookPath(it, folder, settings.author, 1, path, cap);
     }
-    besides(fresh, path, again ? ".new" : "");
-    got = fetchBook(it, fresh);
-    if (got > 0 && wholeZip(fresh, got)) break;
+    // Straight to its place: the reader keeps a download in <path>.part and puts
+    // it there only once it is whole, so a failed one leaves the old copy.
+    got = fetchBook(it, path);
+    if (got > 0 && wholeZip(path, got)) break;
     if (got > 0) {
-      dsn_fs_delete(fresh, slen(fresh));
+      dsn_fs_delete(path, slen(path));  // in the old copy's place, if there was one
       got = DSN_ERR_FORMAT;
     } else if (got != DSN_ERR_IO) {
       break;
@@ -276,11 +260,6 @@ static int download(const struct Item *it, char *path, int cap, int again) {
       // No such folder, and a firmware that does not make it.
       if (dsn_fs_list(path, slash - 1, object, sizeof object) == DSN_ERR_IO) folder = FOLDER_ROOT;
     }
-  }
-  if (got > 0 && again && !replaceBook(path, fresh)) {
-    dsn_fs_delete(fresh, slen(fresh));
-    pause(it->title, "The new copy could not take the old one's place, so the old one stays. This may need a newer CrossPoint.");
-    return 0;
   }
   if (got > 0) {
     rememberCopy(it->id, path);
@@ -295,7 +274,7 @@ static int download(const struct Item *it, char *path, int cap, int again) {
   const int status = got <= -1000 ? -1000 - got : got;
   if (status == 401) failed(status);
   pause(it->title, status == DSN_ERR_INVALID  ? "This CrossPoint cannot use BookFusion's download links yet. It needs a newer version."
-                   : status == DSN_ERR_FORMAT ? "The book arrived incomplete. Try again."
+                   : status == DSN_ERR_FORMAT ? "The book arrived broken, so it was not kept. Download it again."
                    : status == DSN_ERR_IO     ? "The download failed. Check the Wi-Fi and the space on the card, then try again."
                    : status == 403 || status == 404 || status == DSN_ERR_DENIED ? "BookFusion does not offer this book for download."
                                                                                 : problem(status));
@@ -310,7 +289,7 @@ static int isEpubFormat(const char *f) {
 // BookFusion has no request for one book: its entry is asked for where it was.
 static void refreshCover(const struct View *v, int position, const struct Item *it, const char *book) {
   char image[128], folder[48], url[1024], text[4];
-  int imageLen = dsn_config_path("cover.jpg", image, sizeof image);
+  int imageLen = 0;
   message(it->title, "Getting the cover from BookFusion...");
   dsn_refresh();
   const int status = askItems(v, position, 1);
@@ -330,19 +309,24 @@ static void refreshCover(const struct View *v, int position, const struct Item *
     return;
   }
   url[0] = 'G', url[1] = 'E', url[2] = 'T', url[3] = ' ';
+  // The reader goes by the name to tell the two kinds apart: the link's own,
+  // and if what came is the other kind, once more under that name.
+  int at = 4;
+  while (url[at] && url[at] != '?') at++;
+  int png = at > 8 && (url[at - 3] | 32) == 'p' && (url[at - 2] | 32) == 'n' && (url[at - 1] | 32) == 'g';
+  for (int tries = 0; tries < 2; tries++) {
+    if (imageLen > 0) dsn_fs_delete(image, imageLen);
+    imageLen = dsn_config_path(png ? "cover.png" : "cover.jpg", image, sizeof image);
 #ifdef LOG_REQUESTS
-  logRequest("fetch ", image, slen(image));
+    logRequest("fetch ", image, slen(image));
 #endif
-  if (imageLen <= 0 || dsn_fetch_to_sd(url, slen(url), image, imageLen) <= 0) {
-    pause(it->title, "The cover could not be downloaded.");
-    return;
-  }
-  // The reader goes by the name to tell the two kinds apart.
-  if (dsn_fs_read_at(image, imageLen, 0, text, 4) == 4 && text[1] == 'P' && text[2] == 'N' && text[3] == 'G') {
-    char png[128];
-    const int len = dsn_config_path("cover.png", png, sizeof png);
-    dsn_fs_delete(png, len);
-    if (dsn_fs_rename(image, imageLen, png, len) >= 0) imageLen = putText(image, 0, sizeof image, png);
+    if (imageLen <= 0 || dsn_fetch_to_sd(url, slen(url), image, imageLen) <= 0) {
+      pause(it->title, "The cover could not be downloaded.");
+      return;
+    }
+    const int isPng = dsn_fs_read_at(image, imageLen, 0, text, 4) == 4 && text[1] == 'P' && text[2] == 'N' && text[3] == 'G';
+    if (isPng == png) break;
+    png = isPng;
   }
   int made = 0, wrong = 0;
   const int n = putUint(folder, putText(folder, 0, sizeof folder, "/.crosspoint/epub_"), sizeof folder, stdHash(book, slen(book)));

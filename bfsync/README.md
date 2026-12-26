@@ -83,8 +83,14 @@ on:
 - Up to 256 highlights of one book sync, the first 1,200 bytes of each are sent,
   and their notes stay on BookFusion. One from BookFusion shows on the page once
   you have opened its chapter here and synced again.
-- Highlights need a CrossPoint whose dessen has DELETE requests, `fs_append` and
-  `fs_rename`.
+- Highlights need a CrossPoint whose dessen has DELETE requests.
+- dessen can only write a file whole, so the reader's highlights or bookmarks
+  file for a book is made in the app's memory: about 10 KB, some 25 highlights
+  or 60 bookmarks. Past that, what comes from BookFusion is added only while it
+  fits, and the sync says some were not added. What you make on the reader is
+  still sent.
+- Downloading a book again replaces the copy on the card only once the download
+  has ended. A copy that arrives broken is not kept, and you download it again.
 - Refreshing a cover changes the pictures the home screen has already made, not
   the one shown while the reader sleeps.
 - Only EPUBs can be downloaded. Others are listed with their format.
