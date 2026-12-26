@@ -19,10 +19,11 @@ for CrossPoint. You need only one of the two.
 This project is not made or endorsed by BookFusion. You need a BookFusion
 account for the first app; the other two work with any books.
 
-**Early days:** this needs a CrossPoint with app support, which is
-[not merged yet](https://github.com/crosspoint-reader/crosspoint-reader/pull/4559),
-and the [changes below](#what-it-needs-from-the-firmware). It has been used on
-an Xteink X4; other readers are untested.
+**Early days:** Reading Now and Authors & Series run on CrossPoint's `develop`,
+which has app support since
+[#4559](https://github.com/crosspoint-reader/crosspoint-reader/pull/4559).
+BookFusion still needs the [changes below](#what-it-needs-from-the-firmware).
+It has been used on an Xteink X4; other readers are untested.
 
 ## Screenshots
 
@@ -68,25 +69,37 @@ More KatiePoint home screens are in
 
 ## What it needs from the firmware
 
-Porting these showed what was missing, so the fixes went back as pull requests:
+Porting these showed what was missing, so the fixes went back as pull requests.
+
+Merged into CrossPoint's `develop`:
 
 | | What for |
 |---|---|
 | CrossPoint [#4559](https://github.com/crosspoint-reader/crosspoint-reader/pull/4559) | dessen apps at all |
 | CrossPoint [#4876](https://github.com/crosspoint-reader/crosspoint-reader/pull/4876) | Left and Right apart from Up and Down |
-| CrossPoint [#4877](https://github.com/crosspoint-reader/crosspoint-reader/pull/4877) | The right date once online |
-| CrossPoint [#4878](https://github.com/crosspoint-reader/crosspoint-reader/pull/4878) | HTTPS on readers without PSRAM (X3, X4) |
-| CrossPoint [#4889](https://github.com/crosspoint-reader/crosspoint-reader/pull/4889) | Memory for a sync started by closing a book, and downloads into a new folder |
-| CrossPoint [#4890](https://github.com/crosspoint-reader/crosspoint-reader/pull/4890) | Automatic sync behind the screen, and Sync Progress in the book's menu |
+
+Reading Now and Authors & Series need nothing more: they run on `develop` as it is.
+
+Still open, for BookFusion:
+
+| | What for |
+|---|---|
+| CrossPoint [#4974](https://github.com/crosspoint-reader/crosspoint-reader/pull/4974) | The right date once online |
+| CrossPoint [#4975](https://github.com/crosspoint-reader/crosspoint-reader/pull/4975) | HTTPS on readers without PSRAM (X3, X4) |
+| CrossPoint [#4976](https://github.com/crosspoint-reader/crosspoint-reader/pull/4976) | Memory for a sync started by closing a book, and downloads into a new folder |
+| CrossPoint [#4977](https://github.com/crosspoint-reader/crosspoint-reader/pull/4977) | Automatic sync behind the screen, and Sync Progress in the book's menu |
 | dessen [#16](https://github.com/Free-Ink/dessen/pull/16) | Downloads: BookFusion's links are over 1,024 bytes |
-| dessen [#17](https://github.com/Free-Ink/dessen/pull/17) | Highlights: DELETE requests, `fs_append`, `fs_rename` |
-| dessen [#18](https://github.com/Free-Ink/dessen/pull/18) | Running the BookFusion app, which is compressed to save memory |
+| dessen [#17](https://github.com/Free-Ink/dessen/pull/17) | Highlights: DELETE requests |
 
-CrossPoint also has to take up the dessen ones once they are merged: the newer
-dessen, and the two file calls of #17.
+The four CrossPoint ones replace #4877, #4878, #4889 and #4890, which closed
+when #4559 was merged. CrossPoint also has to take up the newer dessen once
+#16 and #17 are merged.
 
-Reading Now and Authors & Series need only the first; #4876 makes them nicer to
-use.
+BookFusion's two programs are compressed (RV32IMC) to leave Wi-Fi enough memory,
+and dessen runs those only when built with `DVM_RVC=1`. That stays an option
+rather than the default ([#18](https://github.com/Free-Ink/dessen/pull/18) was
+declined, as it nearly doubles the interpreter), so build CrossPoint with
+`-DDVM_RVC=1` for BookFusion.
 
 ## Build
 

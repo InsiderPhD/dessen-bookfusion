@@ -6,7 +6,7 @@ each with how many books it has. Books without one come after the folders.
 Up and Down move through the list, Left and Right turn pages. Up from the
 first row reaches the Authors, Series and Tags tabs, and Confirm there goes
 to the next one. Elsewhere Confirm opens a folder or a book. Back goes back.
-On a CrossPoint without pull request #4876, Left and Right do the same as Up
+On a CrossPoint from before pull request #4876, Left and Right do the same as Up
 and Down. On touch screens, tap, or swipe up and down for pages and sideways
 for tabs.
 

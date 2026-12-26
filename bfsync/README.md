@@ -113,4 +113,4 @@ on:
 - Downloading needs a CrossPoint whose dessen takes requests of up to 4,096
   bytes: BookFusion's download links are too long for older ones.
 - On readers without PSRAM (X3, X4) it needs a firmware that lends its screen
-  memory to network requests (crosspoint-reader PR #4878).
+  memory to network requests (crosspoint-reader PR #4975).
