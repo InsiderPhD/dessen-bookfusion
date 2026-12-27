@@ -1,5 +1,9 @@
 # BookFusion for CrossPoint
 
+> **Moved to [katie-dessen-apps](https://github.com/InsiderPhD/katie-dessen-apps).**
+> BookFusion, Reading Now and Authors & Series carry on there, with their history and all my
+> other dessen apps. This repository is no longer updated.
+
 Your [BookFusion](https://www.bookfusion.com) library on an e-reader running
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), as three
 apps for [dessen](https://github.com/Free-Ink/dessen), its app runtime:
@@ -77,8 +81,15 @@ Merged into CrossPoint's `develop`:
 |---|---|
 | CrossPoint [#4559](https://github.com/crosspoint-reader/crosspoint-reader/pull/4559) | dessen apps at all |
 | CrossPoint [#4876](https://github.com/crosspoint-reader/crosspoint-reader/pull/4876) | Left and Right apart from Up and Down |
+| dessen [#17](https://github.com/Free-Ink/dessen/pull/17) | Highlights: DELETE requests |
 
 Reading Now and Authors & Series need nothing more: they run on `develop` as it is.
+
+Merged into dessen, but not yet in the version of it that `develop` uses:
+
+| | What for |
+|---|---|
+| dessen [#16](https://github.com/Free-Ink/dessen/pull/16) | Downloads: BookFusion's links are over 1,024 bytes |
 
 Still open, for BookFusion:
 
@@ -88,12 +99,9 @@ Still open, for BookFusion:
 | CrossPoint [#4975](https://github.com/crosspoint-reader/crosspoint-reader/pull/4975) | HTTPS on readers without PSRAM (X3, X4) |
 | CrossPoint [#4976](https://github.com/crosspoint-reader/crosspoint-reader/pull/4976) | Memory for a sync started by closing a book, and downloads into a new folder |
 | CrossPoint [#4977](https://github.com/crosspoint-reader/crosspoint-reader/pull/4977) | Automatic sync behind the screen, and Sync Progress in the book's menu |
-| dessen [#16](https://github.com/Free-Ink/dessen/pull/16) | Downloads: BookFusion's links are over 1,024 bytes |
-| dessen [#17](https://github.com/Free-Ink/dessen/pull/17) | Highlights: DELETE requests |
 
-The four CrossPoint ones replace #4877, #4878, #4889 and #4890, which closed
-when #4559 was merged. CrossPoint also has to take up the newer dessen once
-#16 and #17 are merged.
+These replace #4877, #4878, #4889 and #4890, which closed when #4559 was
+merged. CrossPoint also has to take up a newer dessen for #16.
 
 BookFusion's two programs are compressed (RV32IMC) to leave Wi-Fi enough memory,
 and dessen runs those only when built with `DVM_RVC=1`. That stays an option
